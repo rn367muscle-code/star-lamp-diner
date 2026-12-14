@@ -1,0 +1,384 @@
+const clamp=(v,a=0,b=100)=>Math.max(a,Math.min(b,v)),sum=a=>a.reduce((x,y)=>x+y,0);
+const avg=(a,fallback=0)=>a.length?sum(a)/a.length:fallback, rnd=n=>Math.floor(Math.random()*n);
+const fmt=n=>Math.round(n).toLocaleString('en-US'),cash=n=>fmt(n)+' 元';
+const clock=t=>[Math.floor(t/60)%24,Math.floor(t%60)].map(v=>String(v).padStart(2,'0')).join(':');
+const peak=t=>(t>=690&&t<840)||(t>=1080&&t<1260);
+const duration=t=>peak(t)?600:120;
+const stats=()=>({customers:0,groups:0,angry:0,revenue:0,food:0,wages:0,profit:0,ratings:[],rating:0,waste:0,lost:0,rent:0,repair:0,walkers:0});
+function fresh(){
+ return {version:1,name:'星燈小館',phase:'title',year:1,month:1,day:1,money:5000000,star:0,total:0,finish:[0,1,0,0],
+ layout:[],uid:0,crew:[],host:null,cashier:null,cleaner:null,interval:2,
+ menu:dishes.map(d=>({id:d.id,price:d.base,size:3,level:3,ratio:100,qty:0,active:false})),
+ open:11,close:22,off:0,minute:660,weather:'晴',clean:80,wc:100,history:[],monthStats:stats(),today:stats(),debt:0,
+ groups:[],walkers:[],orders:[],exits:[],reports:[],sound:true,music:false,notes:[]};
+}
+let g=fresh(), speed=1, paused=false, elapsed=0, lastHello=-Infinity;
+function setSpeed(n){if([1,2,4,16,60].includes(+n))speed=+n;return speed}
+const waiters=()=>g.crew.filter(w=>!w.chef),chef=()=>g.crew.find(w=>w.chef);
+const enabled=()=>g.menu.filter(m=>m.active);
+const cost=m=>Math.round(dishes[m.id].cost*(.7+.1*m.size)*[0,.6,.8,1,1.3,1.7][m.level]);
+const shopping=()=>sum(enabled().map(m=>cost(m)*m.qty));
+const decor=()=>g.finish.map((v,i)=>finishes[i][v]);
+const decorCost=()=>sum(decor().map(f=>f[1]));
+const repair=()=>12000+sum(g.layout.map(o=>items[o.type].repair));
+const equip=t=>g.layout.find(o=>o.type===t),tables=()=>g.layout.filter(o=>items[o.type].seats);
+const obj=id=>g.layout.find(o=>o.id===id);
+const at=(x,y)=>x+W*y,xy=p=>[p%W,Math.floor(p/W)];
+function adj(p){
+ const [x,y]=xy(p);
+ return [x>0?p-1:-1,x<W-1?p+1:-1,y>0?p-W:-1,y<H-1?p+W:-1].filter(n=>n>=0);
+}
+function cells(o){
+ return Array.from({length:o.w*o.h},(_,i)=>at(o.x+i%o.w,o.y+Math.floor(i/o.w)));
+}
+function bfs(start,blocked){
+ const q=[start],prev={[start]:null};
+ for(let p of q)for(let n of adj(p))if(!blocked.has(n)&&!(n in prev)){prev[n]=p;q.push(n)}
+ return prev;
+}
+function path(from,to){
+ if(from===to)return [];
+ const prev=bfs(from,new Set(g.layout.flatMap(cells))),a=[];
+ if(!(to in prev))return [];
+ for(let n=to;n!==from;n=prev[n])a.unshift(n);
+ return a;
+}
+function check(layout=g.layout){
+ const blocked=new Set();
+ for(let o of layout){
+  if(o.x<0||o.y<0||o.x+o.w>W||o.y+o.h>H)return '超出店面範圍';
+  for(let p of cells(o)){
+   if(p===door)return '入口要保持暢通';
+   if(blocked.has(p))return '這裡已經擺了物品';
+   blocked.add(p);
+  }
+ }
+ const reach=bfs(door,blocked),ports=[];
+ for(let o of layout){
+  if(o.type>5)continue;
+  const access=cells(o).flatMap(adj).filter(n=>n in reach);
+  if(!access.length)return '有地方走不到';
+  const mid=[o.x+(o.w-1)/2,o.y+(o.h-1)/2];
+  const dist=p=>sum(xy(p).map((v,i)=>(v-mid[i])**2));
+  ports.push([o,access.sort((a,b)=>dist(a)-dist(b))[0]]);
+ }
+ if(waiters().some(w=>w.home!=null&&!(w.home in reach)))return '有地方走不到';
+ for(let [o,n] of ports)o.port=n;
+ return '';
+}
+function place(type,x,y,rot=false){
+ const it=items[type];
+ if(type<3&&equip(type))return '這項設備已有一座';
+ if(g.money<it.price)return '資金不足';
+ const o={type,x,y,w:rot?it.h:it.w,h:rot?it.w:it.h,id:g.uid+1,owner:waiters()[0]?.id??null};
+ const err=check([...g.layout,o]);
+ if(err)return err;
+ g.uid++;g.layout.push(o);g.money-=it.price;return '';
+}
+function hire(id){
+ const p=people[id];
+ if(g.crew.some(w=>w.id===id)||(p.chef?chef():waiters().length>=3))return;
+ g.crew.push({...p,wage:p.want,happy:76,low:0,home:null});
+ reassign();
+}
+function reassign(){
+ const ids=waiters().map(w=>w.id);
+ for(let key of ['host','cashier','cleaner'])if(!ids.includes(g[key]))g[key]=ids[0]??null;
+ for(let o of tables())if(!ids.includes(o.owner))o.owner=ids[0]??null;
+}
+function wage(w,delta){
+ const old=w.wage,unit=w.want%10||10;w.wage=clamp(old+delta,unit,2990+unit);
+ if(old>=.6*w.want&&w.wage<.6*w.want)w.happy=clamp(w.happy-55);
+}
+function ready(){
+ const missing=['廚房','收銀台','廁所'].filter((_,i)=>!equip(i));
+ if(!tables().length)missing.push('餐桌');
+ if(!waiters().length)missing.push('服務生');
+ if(!chef())missing.push('廚師');
+ if(!enabled().some(m=>m.qty))missing.push('有採買量的餐點');
+ return missing.length?'尚缺'+missing.join('、'):check();
+}
+function autoLayout(){
+ const old=g.layout,money=g.money,homes=waiters().map(w=>w.home);
+ g.money+=sum(old.map(o=>items[o.type].price));g.layout=[];waiters().forEach(w=>w.home=null);
+ for(const a of [[0,0,0],[1,4,9],[2,12,0],[3,4,0],[4,6,0],[5,9,0],[3,4,5],[4,6,5],[5,9,5],[3,13,5],[6,0,9],[7,12,9]]){
+  const err=place(...a);
+  if(err){g.layout=old;g.money=money;waiters().forEach((w,i)=>w.home=homes[i]);return err}
+ }
+ return '';
+}
+function autoMenu(){
+ g.menu.forEach(m=>{
+  m.qty=[13,13,12,0,15,9,0,0,0,38,0][m.id];m.active=!!m.qty;
+  m.price=dishes[m.id].base+(m.id===9?50:200);
+ });
+}
+function autoSetup(){
+ g=fresh();g.phase='ready';g.money-=site.deposit+decorCost();autoLayout();
+ [0,1,10].forEach(hire);tables().forEach((o,i)=>o.owner=i%2);g.cashier=1;g.cleaner=1;
+ autoMenu();paused=false;elapsed=0;return summary();
+}
+function appeal(){
+ const pop=avg(g.history.flat(),50),parts=decor(),furn=g.layout.map(o=>items[o.type]).filter(it=>it.air);
+ const grade=avg([...parts.map(f=>f[2]),avg(furn.map(it=>it.grade))]);
+ const trend=avg([...parts.map(f=>f[3]),avg(furn.map(it=>it.trend))]);
+ const air=clamp(sum(furn.map(it=>it.air)));
+ const fit=clamp(20-Math.abs(grade-50-site.grade)/5-Math.abs(trend-50-site.trend)/5,-20,20);
+ const menu=enabled(),index=sum(menu.map(m=>m.price))/(sum(menu.map(m=>dishes[m.id].base))||1);
+ const price=clamp((1-index)*60+site.spend*1.5,-40,20);
+ return {grade,trend,air,fit,pop,index,price,A:clamp(50+pop*.3+fit+price+air/5)};
+}
+function summary(){
+ return JSON.parse(JSON.stringify({day:g.day,month:g.month,year:g.year,money:g.money,star:g.star,phase:g.phase,
+ todayCustomers:g.today.customers,today:g.today,monthStats:g.monthStats,totalCustomers:g.total,
+ time:clock(g.minute),minute:g.minute,weather:g.weather,clean:g.clean,wc:g.wc,queue:queue().length,
+ speed,paused,ready:!ready(),name:g.name,staff:g.crew.length,tables:tables().length,menu:enabled().length}));
+}
+const queue=()=>g.groups.filter(b=>b.state==='queue');
+function startDay(){
+ const err=ready();if(err)return err;
+ const r=Math.random();
+ g.weather=r<.55?'晴':r<.85?'陰':'雨';g.minute=g.open*60;g.today=stats();g.notes=[];
+ g.phase='open';g.appeal=appeal();g.groups=[];g.walkers=[];g.orders=[];g.exits=[];g.nextClean=g.minute+60*g.interval;
+ for(let w of g.crew)Object.assign(w,{task:null,pos:w.home??door,work:0,trail:[]});
+ for(let o of tables())Object.assign(o,{busy:null,dirty:false});
+ paused=false;elapsed=0;lastHello=-Infinity;
+ const holiday=g.day===g.off;
+ for(let m of g.menu)Object.assign(m,{left:holiday||!m.active?0:m.qty,sold:0,out:null});
+ if(holiday){finishDay();return ''}
+ g.today.food=shopping();g.money-=g.today.food;return '';
+}
+function spawn(){
+ const t=g.minute,h=Math.floor(t/60);
+ let rate=site.traffic[h]/60*({晴:1,陰:.9,雨:.8}[g.weather])*(g.day>=6?1.2:1);
+ for(;rate>0;rate--){
+  if(Math.random()>=rate)continue;
+  const r=Math.random(),n=r<.30?1:r<.65?2:r<.75?3:r<.93?4:5+rnd(2);
+  const hunger=peak(t)?.70+Math.random()*.28:.10+Math.random()*.40;
+  g.walkers.push({id:++g.uid,n,kind:rnd(5),hunger,born:t,dir:rnd(2),lane:Math.random(),greet:false});
+  g.today.walkers++;
+ }
+}
+function greet(p,now){
+ if(p.greet||p.checked||now-lastHello<1500)return false;
+ lastHello=now;p.greet=true;p.wave=now;return true;
+}
+function street(){
+ for(let p of g.walkers){
+  const age=g.minute-p.born;
+  if(age>=6&&!p.checked){
+   p.checked=true;
+   const chance=clamp((.02+.10*p.hunger*g.appeal.A/100)*(queue().length>=3?0:1)*(p.greet?3:1),0,.35);
+   if(Math.random()<chance){
+    p.entered=true;
+    g.groups.push({...p,state:'queue',since:g.minute,patience:100,bill:0,base:0,quality:[],pos:door});
+    g.today.customers+=p.n;g.today.groups++;sound('enter');
+   }
+  }
+ }
+ g.walkers=g.walkers.filter(p=>!p.entered&&g.minute-p.born<13);
+}
+function bestTable(n){
+ return tables().filter(o=>!o.busy&&!o.dirty&&items[o.type].seats>=n)
+ .sort((a,b)=>items[a.type].seats-items[b.type].seats||a.id-b.id)[0];
+}
+function change(b,state){
+ b.state=state;b.since=g.minute;b.command=null;b.assigned=null;
+}
+function choose(b,drink){
+ const options=enabled().filter(m=>dishes[m.id].drink===drink);
+ if(!options.length)return;
+ const pref=[[0,3,8],[5,2,8],[2,4,10],[1,0,10],[5,1,9]][b.kind];
+ const rank=m=>(pref.includes(dishes[m.id].drink?m.id:dishes[m.id].cat)?1.24:1)*dishes[m.id].base/m.price*(.5+Math.random());
+ const sorted=options.map(m=>[rank(m),m]).sort((a,b)=>b[0]-a[0]).map(x=>x[1]);
+ if(!sorted[0].left)b.missed=true;
+ const m=sorted.find(m=>m.left);
+ if(!m)return;
+ const d=dishes[m.id],c=chef(),bonus=drink?0:c.good===d.cat?1:c.bad===d.cat?-1:0;
+ m.left--;if(!m.left)m.out=clock(g.minute);
+ b.bill+=m.price;b.base+=d.base;
+ const q=20*m.level*Math.min(1.1,.85+.15*m.ratio/100)*(1+.15*bonus);
+ b.quality.push(q*.5+m.size*6+(drink?12:c.skill*.2));
+ b.plates.push({id:b.id,dish:m.id,drink,time:drink?1:d.time*m.ratio/100*(1.3-c.move/200)*(1-.15*bonus)});
+ return m;
+}
+function order(b){
+ b.plates=[];
+ const mains=enabled().some(m=>!dishes[m.id].drink);
+ for(let i=0;i<b.n;i++){
+  if(mains&&!choose(b,false)){b.missed=true;b.patience-=10}
+  if(!mains||Math.random()<.6)choose(b,true);
+ }
+ if(!b.plates.length){leave(b,true);return false}
+ return true;
+}
+function cook(){
+ const c=chef();let slots=3,used=false;
+ for(let a of g.orders){
+  if(a.time<=0)continue;
+  if(!a.drink&&slots--<=0)continue;
+  if(!a.drink)used=true;
+  a.time--;
+ }
+ if(used)c.work++;
+ for(let b of g.groups)if(b.state==='cook'&&g.orders.every(a=>a.id!==b.id||a.time<=0))change(b,'serve');
+}
+function review(b){
+ const v=b.bill/(b.base||1)-1;
+ const penalty=Math.max(0,v*50)-Math.min(0,v)*10;
+ const env=g.appeal.air/10+(g.clean+g.wc)/20+g.appeal.fit/2;
+ return clamp(avg(b.quality)+b.patience*.4+avg(waiters().map(w=>w.charm))*.1+env-penalty-(b.missed?15:0),0,150);
+}
+function leave(b,angry){
+ if(b.state==='gone')return;
+ if(b.state==='pay'){
+  g.today.revenue+=b.bill;g.money+=b.bill;if(!angry)sound('pay');
+ }
+ if(angry){g.today.angry++;sound('angry')}
+ g.today.ratings.push(angry?0:review(b));
+ for(let w of waiters())if(w.task?.group===b.id)w.task=null;
+ const o=obj(b.table);
+ if(o){o.busy=null;o.dirty=b.state!=='guide'}
+ if(!b.served&&b.plates&&b.state==='ticket'){
+  for(let a of b.plates)g.menu[a.dish].left++;
+  for(let m of g.menu)if(m.left)m.out=null;
+ }
+ g.orders=g.orders.filter(a=>a.id!==b.id);
+ const start=b.state==='pay'||b.state==='guide'||!o?b.pos:o.port;
+ g.exits.push({kind:b.kind,angry,born:g.minute,route:[start,...path(start,door)]});
+ change(b,'gone');
+}
+function dispatch(w,b,action,target,table=null){
+ if(b)b.assigned=w.id;
+ if(action==='guide'){table.busy=b.id;b.table=table.id;change(b,'guide');b.assigned=w.id}
+ w.task={group:b?.id,action,route:path(w.pos,target),table:table?.id};
+}
+function schedule(w){
+ const tasks=['pay','serve','order','queue'];
+ for(let manual of [true,false])for(let action of tasks){
+  for(let b of g.groups){
+   if((action==='pay'&&b.route?.length)||b.state!==action||b.assigned!=null||(b.command!=null)!==manual)continue;
+   const o=obj(b.table);
+   const owner=action==='pay'?g.cashier:action==='queue'?g.host:o.owner;
+   if(manual?b.command!==w.id:owner!==w.id||g.minute-b.since<Math.round((100-w.skill)/20))continue;
+   if(action==='queue'){
+    const table=bestTable(b.n);if(!table)continue;
+    dispatch(w,b,'guide',door,table);
+   }else dispatch(w,b,action,action==='pay'?equip(1).port:action==='serve'?equip(b.drinksOnly?1:0).port:o.port);
+   return;
+  }
+ }
+ const dirty=tables().find(o=>o.dirty&&o.owner===w.id);
+ if(dirty)dispatch(w,null,'tidy',dirty.port,dirty);
+ else if(w.id===g.cleaner&&g.minute>=g.nextClean)dispatch(w,null,'clean',equip(2).port);
+}
+function move(w){
+ w.trail=[w.pos];if(!w.task)schedule(w);
+ let task=w.task;
+ const step=1.5+w.move/40;
+ let budget=Math.floor(step)+(Math.random()<step%1?1:0);
+ if(!task){
+  if(w.home!=null&&w.pos!==w.home)w.trail.push(...path(w.pos,w.home).slice(0,budget));
+  w.pos=w.trail[w.trail.length-1];return;
+ }
+ w.work++;
+ let b=g.groups.find(x=>x.id===task.group);
+ w.trail.push(...task.route.splice(0,budget));w.pos=w.trail[w.trail.length-1];
+ if(task.action==='seat')b.pos=w.pos;
+ if(task.route.length)return;
+ w.task=null;
+ switch(task.action){
+  case 'guide':dispatch(w,b,'seat',obj(b.table).port);break;
+  case 'seat':change(b,'order');break;
+  case 'order':
+   if(order(b)){
+    b.drinksOnly=b.plates.every(p=>p.drink);
+    change(b,'ticket');dispatch(w,b,'ticket',equip(b.drinksOnly?1:0).port);
+   }
+   break;
+  case 'ticket':g.orders.push(...b.plates);change(b,'cook');break;
+  case 'serve':dispatch(w,b,'deliver',obj(b.table).port);break;
+  case 'deliver':
+   for(let a of b.plates)g.menu[a.dish].sold++;
+   b.served=true;change(b,'eat');b.until=g.minute+Math.round((20+rnd(21))*(1+site.stay/100));
+   g.clean=clamp(g.clean-b.n*.65);g.wc=clamp(g.wc-b.n*100/items[2].cleanMax);sound('serve');break;
+  case 'pay':leave(b,false);break;
+  case 'tidy':if(w.trail.length>1)w.task=task;else obj(task.table).dirty=false;break;
+  case 'clean':g.wc=100;g.nextClean=g.minute+60*g.interval;break;
+ }
+}
+function tick(){
+ const t=g.minute;
+ g.exits=g.exits.filter(a=>(t-a.born)*3<a.route.length+6);
+ if(t<g.close*60)spawn();
+ street();cook();
+ const crowded=g.groups.length>tables().length||Math.min(g.clean,g.wc)<35;
+ for(let b of g.groups){
+  if(b.state==='eat'&&t>=b.until){change(b,'pay');b.route=path(obj(b.table).port,equip(1).port)}
+  if(b.state==='pay'&&b.route.length){for(let i=0;i<2&&b.route.length;i++)b.pos=b.route.shift()}
+  const rate=({queue:1.5,guide:1.5,order:1.2,pay:2,eat:0,gone:0})[b.state]??.6;
+  b.patience-=rate*(crowded?1.2:1);
+  if(b.patience<=0)leave(b,true);
+ }
+ for(let w of waiters())move(w);
+ g.groups=g.groups.filter(b=>b.state!=='gone');
+ g.minute++;
+ if(g.minute>=g.close*60&&!g.groups.length&&!g.walkers.some(p=>!p.checked)&&!tables().some(o=>o.dirty))finishDay();
+}
+function finishDay(){
+ const d=g.today,ms=g.monthStats,hours=(g.minute-g.open*60)/60;
+ d.weather=g.weather;d.hours=hours;d.holiday=!hours;
+ d.sales=g.menu.filter(m=>m.active).map(m=>{
+  const waste=hours?m.qty-m.sold:0;
+  d.waste+=waste;d.lost+=waste*cost(m);
+  return {name:dishes[m.id].name,sold:m.sold,out:m.out,waste};
+ });
+ for(let w of g.crew){
+  d.wages+=Math.round(w.wage*hours);
+  const load=w.work/(hours*60||1),penalty=load*11*(1-w.grit/120);
+  if(hours)w.happy=clamp(w.happy+(w.wage/w.want-1)*40-penalty+3);
+  w.low=w.happy<15?w.low+1:0;
+  if(w.low>=2)g.notes.push(w.name+' 因連續兩天不滿而辭職了。');
+ }
+ d.staff=g.crew.map(w=>[w.name,w.happy]);
+ g.crew=g.crew.filter(w=>w.low<2);reassign();
+ g.money-=d.wages;d.profit=d.revenue-d.food-d.wages;d.rating=avg(d.ratings);
+ g.total+=d.customers;
+ for(let k of ['customers','groups','angry','revenue','food','wages','profit','waste','lost','walkers'])ms[k]+=d[k];
+ ms.ratings.push(...d.ratings);ms.rating=avg(ms.ratings);
+ g.history.push(d.ratings);if(g.history.length>7)g.history.shift();
+ g.reports.push(d);g.clean=80;g.phase='daily';g.walkers=[];g.exits=[];paused=false;
+ save(true);
+}
+function settle(){
+ if(g.phase!=='daily'||g.day!==7)return;
+ const m=g.monthStats;m.rent=site.rent;m.repair=repair();
+ m.profit-=m.rent+m.repair;g.money-=m.rent+m.repair;
+ m.target=g.star+1;m.actual=[m.revenue,m.profit,m.customers,g.total,m.rating];
+ m.pass=g.star<5&&goals[g.star].every((v,i)=>m.actual[i]>=v);
+ if(m.pass){g.star++;sound('star')}
+ g.debt=g.money<0?g.debt+1:0;
+ g.phase=g.debt>=2?'over':'monthly';save(true);
+}
+function advanceDay(){
+ if(g.phase==='monthly'){
+  g.day=1;g.month++;if(g.month>12){g.month=1;g.year++}
+  g.monthStats=stats();g.reports=[];
+ }else if(g.phase==='daily'&&g.day<7)g.day++;else return;
+ g.today=stats();g.phase='ready';g.minute=g.open*60;g.notes=[];
+}
+function save(auto=false){
+ try{
+  const json=JSON.stringify(g);
+  localStorage.setItem('starlamp.main',json);
+  if(auto)localStorage.setItem('starlamp.night',json);
+  return true;
+ }catch(e){if(typeof toast==='function')toast('無法存檔，請允許瀏覽器使用本機儲存空間。');return false}
+}
+function loadGame(slot='main'){
+ try{
+  const a=JSON.parse(localStorage.getItem('starlamp.'+slot));
+  if(a?.version===1&&Array.isArray(a.layout)&&Array.isArray(a.crew)&&a.today&&a.menu?.length===11){a.exits=a.exits||[];return a}
+ }catch(e){}
+ return null;
+}

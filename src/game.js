@@ -444,6 +444,7 @@ function settle(){
 function advanceDay(){
  if(g.phase==='monthly'){
   g.day=1;g.month++;if(g.month>12){g.month=1;g.year++}
+  g.previousProfit=g.monthStats.profit;
   g.monthStats=stats();g.reports=[];
  }else if(g.phase==='daily'&&g.day<7)g.day++;else return;
  g.today=stats();g.phase='ready';g.minute=g.open*60;g.notes=[];

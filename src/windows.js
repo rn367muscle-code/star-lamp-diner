@@ -18,10 +18,10 @@ function renderHud(){
  if(g.phase==='title'){
   hud.inert=false;
   const has=!!(loadGame()||loadGame('night'));
-  hud.innerHTML='<div class="splash bevel">'+titleBar('星燈小館 2　 v2.0','')+
+  hud.innerHTML='<div class="splash bevel">'+titleBar('星燈小館 2　 v2.1','')+
    '<div class="tartan"><div class="plaque"><div class="brass"><div class="filigree">━━　✦　★　✦　━━</div><h1>星燈小館 <em>2</em></h1><strong>～ 星光遍世界 ～</strong><div class="brand">S T A R L A M P　 D I N E R</div></div></div>'+
    '<div class="begin bevel">'+btn('new','新遊戲',has?'':'primary')+btn('continue','繼續遊戲',has?'primary':'',!has)+'</div></div>'+
-   '<div class="strip"><span>★ 星燈小館　v2.0</span>'+btn('sound',g.sound?'♫ 音效開':'音效關')+'</div></div>';
+   '<div class="strip"><span>★ 星燈小館　v2.1</span>'+btn('sound',g.sound?'♫ 音效開':'音效關')+'</div></div>';
   return;
  }
  if(['name','site','decor'].includes(g.phase)){hud.innerHTML='<div class="tartan"></div>';return}
@@ -102,9 +102,10 @@ const intros=['午餐時間我走得快，靠窗那排就交給我吧！','我�
 function crewWindow(live,wizard){
  let body=tabs([['crewTab:0','雇用新員工',live],['crewTab:1','員工總覽'],['crewTab:2','服務分工']],crewTab);
  body+=row('服務生 '+waiters().length+'/3　廚師 '+chefs().length+'/2','烹調位 '+Math.min(kitchenLimit,sum(chefs().map(chefSlots)))+' / '+kitchenLimit);
+ body+='<div class="manager inset"><canvas id="ownerPortrait" width="48" height="52"></canvas><div><b>店經理（老闆）　'+g.manager.name+'</b><br>速度 '+g.manager.pace+' 格／分　魅力 '+g.manager.charm+'　不領薪<br><small>等候滿 7 分鐘會支援，獨自帶位限一組。</small></div></div>';
  let portrait;
  if(crewTab===2){
-  body+=!waiters().length?note('請先雇用服務生。'):group('當班人員',row('入口帶位',who('host',g.host))+row('收銀台',who('cashier',g.cashier))+row('清潔廁所',who('cleaner',g.cleaner))+step('打掃間隔','interval',g.interval+' 小時',live))+
+  body+=!waiters().length?note('店經理兼任外場。雇用服務生後可分桌。'):group('當班人員',row('入口帶位',who('host',g.host))+row('收銀台',who('cashier',g.cashier))+row('清潔廁所',who('cleaner',g.cleaner))+step('打掃間隔','interval',g.interval+' 小時',live))+
   group('餐桌',(!live&&waiters().length>1?btn('split','平均分桌'):'')+tables().map((o,i)=>row('第 '+(i+1)+' 桌 · '+items[o.type].name,who('table:'+o.id,o.owner))).join(''));
  }else{
   const team=crewTab===1,list=team?g.crew:people.filter(p=>!g.crew.some(w=>w.id===p.id));
@@ -123,6 +124,7 @@ function crewWindow(live,wizard){
   }else body+=note('尚未雇用員工。');
  }
  panel('員工',body,actions(wizard,'layout','menu','確定・菜單'),'cancelEdit');
+ drawPortrait(g.manager,'ownerPortrait');
  if(portrait)drawPortrait(portrait);
 }
 
@@ -163,7 +165,7 @@ function menuWindow(live,wizard){
   if(choice)list.scrollTop=choice.offsetTop-list.clientHeight/2+choice.offsetHeight/2;
  }
 }
-const guestState=b=>({queue:'門外候位',guide:'服務生帶位中',order:'等候點餐',ticket:'已點餐',cook:'廚房製作中',serve:'等候上菜',eat:'正在用餐',pay:'準備結帳'})[b.state];
+const guestState=b=>({queue:'門外候位',guide:'帶位中',order:'等候點餐',ticket:'已點餐',cook:'廚房製作中',serve:'等候上菜',eat:'正在用餐',pay:'準備結帳'})[b.state];
 function guestList(){
  panel('店內與候位客人',g.groups.map(b=>row(types[b.kind]+' '+b.n+' 人　'+guestState(b),btn('guest:'+b.id,'查看留言'))).join('')||note('目前沒有客人。'),btn('back','確定'));
 }
@@ -176,7 +178,7 @@ function guestWindow(){
  const plates=b.plates||[],names=[...new Set(plates.map(p=>p.dish))];
  const comments=[b.patience<50?'我們等了好久，能幫忙催一下嗎？':'',b.missed?'可惜想吃的那道賣完了。':'',g.clean<35?'桌邊好像有點髒。':'',
   b.served?avg(plates.map(a=>a.quality))>65?'這道菜的味道真好！':'吃飽了，坐一下再走吧。':b.state==='order'?'我們想點餐了！':'肚子餓了，好期待今天的餐點。'];
- panel('客人用餐情況','<canvas id="guests" width="144" height="30"></canvas><div class="guestGrid"><div>'+row('人數',types[b.kind]+' '+b.n+' 人')+row('狀態',state)+meter+row('帳單',cash(b.bill))+'</div>'+
+ panel('客人用餐情況','<canvas id="guests" width="144" height="34"></canvas><div class="guestGrid"><div>'+row('人數',types[b.kind]+' '+b.n+' 人')+row('狀態',state)+meter+(b.managed?'<small>★ 店經理服務 · 評價 +12</small>':'')+row('帳單',cash(b.bill))+'</div>'+
   group('所點菜餚',box(names.map(id=>row(dishes[id].name,'× '+plates.filter(p=>p.dish===id).length)).join('')||'尚未點餐'))+'</div>'+group('客人留言',box(comments.filter(Boolean).join('<br>'))),btn('back','確定','primary'));
  drawGuests(b);
 }

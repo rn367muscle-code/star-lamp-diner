@@ -112,6 +112,9 @@ aside{position:absolute;right:12px;width:285px;top:50%;transform:translateY(-50%
 .tabs{align-items:flex-end;gap:0;border-bottom:1px solid white}
 .tabs button{box-shadow:inset 1px 1px white,inset -1px 0 #555;border-radius:3px 3px 0 0}
 .tabs .active{font-weight:bold;color:navy;min-height:calc(var(--tap) + 4px);position:relative;top:1px}
+.manager{display:flex;align-items:center;gap:10px;background:#fff9df}
+.manager b{color:#64431b}
+.manager canvas{flex:none;width:70px;image-rendering:pixelated}
 .employee{grid-template-columns:38% 1fr;align-items:center}
 #portrait{image-rendering:pixelated;width:100%;max-width:158px;display:block;margin:0 auto 4px}
 .recommend{width:100%}

@@ -54,6 +54,7 @@ const events={
  yearEnd:{name:'拾光迎歲夜',rate:1.16}
 };
 const xpSteps=[0,20,50,90,140,200];
+const proprietor={id:-1,name:'葉星禾',boss:true,charm:96,pace:9,serviceTime:.4};
 const dishes=[
  ['漢堡排',1000,420,12,0],['蛋包飯',850,330,10,1],['紅醬義大利麵',900,350,11,2],
  ['炸豬排',1050,450,14,3],['咖哩豬肉飯',800,300,8,5],['沙朗牛排',1600,800,16,4],

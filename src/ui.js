@@ -122,8 +122,8 @@ function render(){
  case 'dispatch':{
   const b=g.groups.find(x=>x.id===manual);
   if(!b){back();break}
-  panel('指派服務生',note(types[b.kind]+' · '+b.n+' 人 · 耐心 '+Math.ceil(b.patience))+
-  waiters().map(w=>row(w.name+(w.task?' · 忙碌':' · 待命'),btn('send:'+w.id,'指派','primary'))).join(''));break;
+  panel('指派外場人員',note(types[b.kind]+' · '+b.n+' 人 · 耐心 '+Math.ceil(b.patience))+
+  servers().map(w=>row(serverName(w)+(w.task?' · 忙碌':' · 待命'),btn('send:'+w.id,'指派','primary'))).join(''));break;
  }
  case 'daily':{
   const d=g.today;
@@ -303,9 +303,9 @@ document.addEventListener('click',e=>{
  case 'send':{
   const b=g.groups.find(x=>x.id===manual);
   if(b){
-   const current=waiters().find(w=>w.task?.group===b.id);
+   const current=servers().find(w=>w.task?.group===b.id);
    if(current&&current.id!==v){current.task=null;b.assigned=null}
-   b.command=v;toast('已交給'+people[v].name)}back();break;
+   b.command=v;toast('已交給'+serverName(servers().find(w=>w.id===v)))}back();break;
  }
  case 'save':if(save()){back();toast('已存檔')}break;
  case 'load':restore(loadGame(k));break;
@@ -363,9 +363,9 @@ canvas.addEventListener('pointerup',e=>{
   const b=queue().find(b=>b.id===selected),o=hit?.table;selected=null;syncHud();
   if(!b||!o)return;
   if(o.busy||o.dirty||items[o.type].seats<b.n)return toast('請選座位足夠的空桌');
-  const w=waiters().filter(w=>!w.task).sort((a,b)=>path(a.pos,door).length-path(b.pos,door).length)[0];
-  if(!w)return toast('目前沒有空閒的服務生');
-  dispatch(w,b,'guide',door,o);toast(w.name+' 正前往帶位');return;
+  const w=waiters().filter(w=>!w.task).sort((a,b)=>path(a.pos,door).length-path(b.pos,door).length)[0]||(!g.manager.task&&canHost(g.manager)?g.manager:null);
+  if(!w)return toast('目前沒有空閒人員可帶位');
+  dispatch(w,b,'guide',door,o);toast(serverName(w)+' 正前往帶位');return;
  }
  if(!hit)return;
  if(hit.guest&&g.groups.includes(hit.guest)){customerId=hit.guest.id;go('customer');return}
@@ -403,7 +403,12 @@ function frame(t){
  requestAnimationFrame(frame);
 }
 setSpeed(new URLSearchParams(location.search).get('speed'));
-window.__game={getState:summary,setSpeed(n){setSpeed(n);renderHud();return speed},autoSetup(){
+window.__game={getState:summary,debugSeats,focusOn(x,y,z=2.75){
+ const [u,v]=iso(x+.5,y+.5);
+ setView(z,0,0);
+ const k=viewBox().k;
+ setView(z,(28-u)*k,(72-v)*k);paint(performance.now());
+},setSpeed(n){setSpeed(n);renderHud();return speed},autoSetup(){
  clearTimeout(toastId);$('#toast').textContent='';
  setup=false;selected=null;zoom=1;panX=panY=0;const result=autoSetup();show();paint(performance.now());return result;
 }};

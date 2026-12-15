@@ -107,14 +107,15 @@ function render(){
   panel('指定待機服務生',waiters().map(w=>btn('home:'+w.id,w.name)).join(' ')||note('請先雇用服務生。'));break;
  case 'crew':{
   const staff=(w,inTeam)=>{
-   const job=w.chef?'廚師':'服務生';
+   const job=w.chef?'廚師 · 烹調位 '+chefSlots(w):'服務生';
    const stats=w.chef?['機動','技術','素質','穩定']:['機動','觀察','忍耐','魅力'];
-   return card(row('<b>'+w.name+'</b> · '+job,inTeam?face(w.happy)+' '+Math.round(w.happy):btn('hire:'+w.id,'雇用','primary',live||(w.chef?!!chef():waiters().length>=3)))+
+   return card(row('<b>'+w.name+'</b> · '+job,inTeam?face(w.happy)+' '+Math.round(w.happy):btn('hire:'+w.id,'雇用','primary',live||teamFull(w)))+
     '<small>'+w.age+' 歲 · '+w.sex+' · 經驗 '+w.exp+' 年 · 希望時薪 '+cash(w.want)+'<br>'+[w.move,w.skill,w.grit,w.charm].map((n,i)=>stats[i]+' '+n).join('　')+
     (w.chef?'<br>擅長 '+categories[w.good]+'　不擅長 '+categories[w.bad]:'')+'</small>'+
     (inTeam?step('時薪','wage:'+w.id,cash(w.wage),live)+(w.wage<w.want*.6?warning('時薪過低，員工非常不滿。'):''):''));
   };
-  panel('員工 · 服務生 '+waiters().length+'/3　廚師 '+(chef()?1:0)+'/1',
+  panel('員工 · 服務生 '+waiters().length+'/3　廚師 '+chefs().length+'/2',
+   note('烹調位 '+Math.min(kitchenLimit,sum(chefs().map(chefSlots)))+' / '+kitchenLimit+'　依廚師技術加總，飲料不占位。')+
    (g.crew.length?g.crew.map(w=>staff(w,true)).join(''):note('開店需要服務生與廚師。可直接雇用兩位服務生和一位廚師。')+btn('team','雇用推薦班底','primary'))+
    (waiters().length?card(row('<h3>服務分工</h3>',!live&&waiters().length>1?btn('split','平均分桌'):'')+row('入口帶位',who('host',g.host))+row('收銀台',who('cashier',g.cashier))+row('清潔廁所',who('cleaner',g.cleaner))+step('打掃間隔','interval',g.interval+' 小時',live)+
    tables().map((o,i)=>row('第 '+(i+1)+' 桌 · '+items[o.type].name,who('table:'+o.id,o.owner))).join('')):'')+
@@ -167,10 +168,20 @@ function render(){
  }
  case 'daily':{
   const d=g.today;
+  const portion=(n,amount)=>n+' 份<br><small>'+cash(amount)+'</small>';
+  const food=d.soldCost==null?
+   row('其中作廢 '+d.waste+' 份',cash(d.lost))+tbl(['餐點','售出','作廢','售罄'],d.sales.map(s=>[s.name,s.sold,s.waste,s.out||'—'])):
+   tbl(['餐點／售罄','售出成本','打烊剩料','客人離開損耗'],[
+    ...d.sales.map(s=>[s.name+(s.out?'<br><small>'+s.out+' 售罄</small>':''),portion(s.sold,s.soldCost),portion(s.leftover,s.leftoverCost),portion(s.departureLoss,s.departureCost)]),
+    ['<b>合計</b>',portion(sum(d.sales.map(s=>s.sold)),d.soldCost),portion(d.leftover,d.leftoverCost),portion(d.departureLoss,d.departureCost)]
+   ]);
+  const r=d.reasons;
   panel('打烊日報 · 第 '+g.day+' 天',debt()+g.notes.map(warning).join('')+
   note(date()+'　'+d.weather+(d.holiday?' · 公休':' · 工時 '+d.hours.toFixed(2)+' 小時')+'<br>來客 '+d.groups+' 組 · '+d.customers+' 人　生氣離開 '+d.angry+' 組<br>平均評價 '+d.rating.toFixed(1)+'　路過 '+d.walkers+' 組')+
-  card(row('營業額',cash(d.revenue))+row('食材採買',cash(d.food))+row('其中作廢 '+d.waste+' 份',cash(d.lost))+row('員工薪資',cash(d.wages))+row('<b>當日盈餘</b>','<b class="'+(d.profit<0?'warn':'good')+'">'+cash(d.profit)+'</b>'))+
-  tbl(['餐點','售出','作廢','售罄'],d.sales.map(s=>[s.name,s.sold,s.waste,s.out||'—']))+
+  card(row('營業額',cash(d.revenue))+row('食材採買',cash(d.food))+row('員工薪資',cash(d.wages))+row('<b>當日盈餘</b>','<b class="'+(d.profit<0?'warn':'good')+'">'+cash(d.profit)+'</b>'))+
+  (r?'<h3>生氣離開原因</h3>'+tbl(['等位太久','等點餐太久','等上菜太久','等結帳太久'],[[r.seat+' 組',r.order+' 組',r.serve+' 組',r.pay+' 組']])+
+   (d.angry>sum(Object.values(r))?note('舊存檔另有 '+(d.angry-sum(Object.values(r)))+' 組未記錄原因。'):''):'')+
+  '<h3>食材採買明細</h3>'+food+
   '<h3>員工滿意度</h3>'+d.staff.map(([n,h])=>row(n,face(h)+' '+Math.round(h))).join(''),
   btn('tab:menu','菜單')+btn('tab:crew','員工')+btn('tomorrow',g.day===7?'月底結算':'下一天','primary'),false);break;
  }

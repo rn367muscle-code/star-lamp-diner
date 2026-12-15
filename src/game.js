@@ -6,10 +6,11 @@ const peak=t=>(t>=690&&t<840)||(t>=1080&&t<1260);
 const duration=t=>peak(t)?600:120;
 const reasons=()=>({seat:0,order:0,serve:0,pay:0});
 const stats=()=>({customers:0,groups:0,angry:0,reasons:reasons(),revenue:0,food:0,wages:0,profit:0,ratings:[],rating:0,waste:0,lost:0,rent:0,repair:0,walkers:0});
+const menuItem=d=>({id:d.id,price:d.base,size:3,level:3,ratio:100,qty:0,active:false,paused:false,livePrice:null});
 function fresh(){
  return {version:1,name:'星燈小館',phase:'title',year:1,month:1,day:1,money:5000000,star:0,total:0,finish:[0,1,0,0],
  layout:[],uid:0,crew:[],host:null,cashier:null,cleaner:null,interval:2,
- menu:dishes.map(d=>({id:d.id,price:d.base,size:3,level:3,ratio:100,qty:0,active:false})),
+ menu:dishes.map(menuItem),yesterday:[],accents:[],learned:[],research:null,
  open:11,close:22,off:0,minute:660,weather:'晴',clean:80,wc:100,history:[],monthStats:stats(),today:stats(),debt:0,
  groups:[],walkers:[],orders:[],exits:[],reports:[],sound:true,music:false,notes:[]};
 }
@@ -20,6 +21,51 @@ const chefSlots=c=>Math.min(5,2+Math.floor(c.skill/32));
 const kitchenLimit=6;
 const teamFull=p=>p.chef?chefs().length>=2:waiters().length>=3;
 const enabled=()=>g.menu.filter(m=>m.active);
+const available=()=>enabled().filter(m=>!m.paused);
+const salePrice=m=>m.livePrice??m.price;
+const lowStock=m=>m.left<=3||m.left<=m.qty*.2;
+const yesterdayFor=m=>g.yesterday.find(s=>s.id===m.id||s.name===dishes[m.id].name);
+function buyLikeYesterday(){
+ if(g.phase==='open')return;
+ for(const m of enabled()){
+  const s=yesterdayFor(m);
+  // Multiply before dividing so 50 sales round to 55, not 56.
+  if(s)m.qty=clamp(Math.ceil(s.sold*11/10)+(s.out?2:0),1,200);
+ }
+}
+const dayEvent=()=>events[g.month===12&&g.day===7?'yearEnd':g.day]||{name:'',rate:1};
+const weatherRate=weather=>({晴:1,陰:.9,雨:.8}[weather]);
+const trafficBoost=()=>(g.day>=6?1.2:1)*dayEvent().rate;
+const hasAccent=key=>g.accents.includes(key);
+const accentBonus=key=>sum(accents.filter(a=>hasAccent(a.key)).map(a=>a[key]||0));
+const equipmentReserve=()=>sum([0,1,2].map(i=>equip(i)?0:items[i].price))+(tables().length?0:items[3].price);
+const canInvest=fee=>g.phase==='ready'&&g.money>=fee+equipmentReserve();
+function buyAccent(i){
+ const a=accents[i];
+ if(!a||hasAccent(a.key)||!canInvest(a.price))return;
+ g.money-=a.price;g.accents.push(a.key);
+}
+const unlocked=d=>g.star>=d.star&&(!d.study||g.learned.includes(d.id));
+function startResearch(id){
+ const d=dishes[id];
+ if(!d?.study||g.research||d!==studies[g.learned.length]||g.star<d.star||!canInvest(d.study.fee))return;
+ g.money-=d.study.fee;g.research={id,days:0};
+}
+function researchDay(){
+ if(!g.research)return;
+ const d=dishes[g.research.id];
+ if(++g.research.days<d.study.days)return;
+ g.learned.push(d.id);g.research=null;
+ g.notes.push(d.name+' 研發完成！可到菜單登錄。');
+}
+const staffLevel=w=>xpSteps.filter(x=>w.xp>=x).length;
+function train(w){
+ const before=staffLevel(w);
+ w.xp=Math.min(xpSteps.at(-1),w.xp+10);
+ if(staffLevel(w)===before)return;
+ w.move=clamp(w.move+1);w.skill=clamp(w.skill+1);
+ g.notes.push(w.name+' 升到 Lv.'+staffLevel(w)+'！機動 '+w.move+' · '+(w.chef?'技術':'觀察')+' '+w.skill);
+}
 const cost=m=>Math.round(dishes[m.id].cost*(.7+.1*m.size)*[0,.6,.8,1,1.3,1.7][m.level]);
 const shopping=()=>sum(enabled().map(m=>cost(m)*m.qty));
 const decor=()=>g.finish.map((v,i)=>finishes[i][v]);
@@ -82,7 +128,7 @@ function place(type,x,y,rot=false){
 function hire(id){
  const p=people[id];
  if(g.crew.some(w=>w.id===id)||teamFull(p))return;
- g.crew.push({...p,wage:p.want,happy:76,low:0,home:null});
+ g.crew.push({...p,wage:p.want,happy:76,low:0,home:null,xp:0});
  reassign();
 }
 function reassign(){
@@ -113,7 +159,7 @@ function autoLayout(){
 }
 function autoMenu(){
  g.menu.forEach(m=>{
-  m.qty=[13,13,12,0,15,9,0,0,0,38,0][m.id];m.active=!!m.qty;
+  m.qty=[13,13,12,0,15,9,0,0,0,38,0][m.id]??0;m.active=!!m.qty;
   m.price=dishes[m.id].base+(m.id===9?50:200);
  });
 }
@@ -130,12 +176,16 @@ function appeal(){
  const fit=clamp(20-Math.abs(grade-50-site.grade)/5-Math.abs(trend-50-site.trend)/5,-20,20);
  const menu=enabled(),index=sum(menu.map(m=>m.price))/(sum(menu.map(m=>dishes[m.id].base))||1);
  const price=clamp((1-index)*60+site.spend*1.5,-40,20);
- return {grade,trend,air,fit,pop,index,price,A:clamp(50+pop*.3+fit+price+air/5)};
+ return {grade,trend,air,fit,pop,index,price,A:clamp(50+pop*.3+fit+price+air/5),
+  entryBonus:accentBonus('entry'),ratingBonus:accentBonus('rating')};
 }
 function summary(){
  return JSON.parse(JSON.stringify({day:g.day,month:g.month,year:g.year,money:g.money,star:g.star,phase:g.phase,
  todayCustomers:g.today.customers,today:g.today,monthStats:g.monthStats,totalCustomers:g.total,
  time:clock(g.minute),minute:g.minute,weather:g.weather,clean:g.clean,wc:g.wc,queue:queue().length,
+ event:dayEvent().name,trafficBoost:trafficBoost(),research:g.research,learned:g.learned,accents:g.accents,
+ stock:enabled().map(m=>({id:m.id,qty:m.qty,left:g.phase==='open'?m.left:null,price:salePrice(m),paused:m.paused})),
+ team:g.crew.map(w=>({id:w.id,level:staffLevel(w),xp:w.xp,move:w.move,skill:w.skill})),
  speed,paused,ready:!ready(),name:g.name,staff:g.crew.length,tables:tables().length,menu:enabled().length}));
 }
 const queue=()=>g.groups.filter(b=>b.state==='queue');
@@ -148,13 +198,13 @@ function startDay(){
  for(let o of tables())Object.assign(o,{busy:null,dirty:false});
  paused=false;elapsed=0;lastHello=-Infinity;
  const holiday=g.day===g.off;
- for(let m of g.menu)Object.assign(m,{left:holiday||!m.active?0:m.qty,sold:0,out:null});
+ for(let m of g.menu)Object.assign(m,{left:holiday||!m.active?0:m.qty,sold:0,out:null,paused:false,livePrice:null});
  if(holiday){finishDay();return ''}
  g.today.food=shopping();g.money-=g.today.food;return '';
 }
 function spawn(){
  const t=g.minute,h=Math.floor(t/60);
- let rate=site.traffic[h]/60*({晴:1,陰:.9,雨:.8}[g.weather])*(g.day>=6?1.2:1);
+ let rate=site.traffic[h]/60*weatherRate(g.weather)*trafficBoost();
  for(;rate>0;rate--){
   if(Math.random()>=rate)continue;
   const r=Math.random(),n=r<.30?1:r<.65?2:r<.75?3:r<.93?4:5+rnd(2);
@@ -172,7 +222,7 @@ function street(){
   const age=g.minute-p.born;
   if(age>=6&&!p.checked){
    p.checked=true;
-   const chance=clamp((.02+.10*p.hunger*g.appeal.A/100)*(queue().length>=3?0:1)*(p.greet?3:1),0,.35);
+   const chance=clamp((.02+.10*p.hunger*g.appeal.A/100)*(queue().length>=3?0:1)*(p.greet?3:1)*(1+g.appeal.entryBonus/100),0,.35);
    if(Math.random()<chance){
     p.entered=true;
     g.groups.push({...p,state:'queue',since:g.minute,patience:100,bill:0,base:0,pos:door});
@@ -190,22 +240,22 @@ function change(b,state){
  b.state=state;b.since=g.minute;b.command=null;b.assigned=null;
 }
 function choose(b,drink){
- const options=enabled().filter(m=>dishes[m.id].drink===drink);
+ const options=available().filter(m=>dishes[m.id].drink===drink);
  if(!options.length)return;
  const pref=[[0,3,8],[5,2,8],[2,4,10],[1,0,10],[5,1,9]][b.kind];
- const rank=m=>(pref.includes(dishes[m.id].drink?m.id:dishes[m.id].cat)?1.24:1)*dishes[m.id].base/m.price*(.5+Math.random());
+ const rank=m=>(pref.includes(dishes[m.id].drink?m.id:dishes[m.id].cat)?1.24:1)*dishes[m.id].base/salePrice(m)*(.5+Math.random());
  const sorted=options.map(m=>[rank(m),m]).sort((a,b)=>b[0]-a[0]).map(x=>x[1]);
  if(!sorted[0].left)b.missed=true;
  const m=sorted.find(m=>m.left);
  if(!m)return;
  m.left--;if(!m.left)m.out=clock(g.minute);
- b.bill+=m.price;b.base+=dishes[m.id].base;
+ b.bill+=salePrice(m);b.base+=dishes[m.id].base;
  b.plates.push({id:b.id,dish:m.id,drink});
  return m;
 }
 function order(b){
  b.plates=[];
- const mains=enabled().some(m=>!dishes[m.id].drink);
+ const mains=available().some(m=>!dishes[m.id].drink);
  for(let i=0;i<b.n;i++){
   if(mains&&!choose(b,false)){b.missed=true;b.patience-=10}
   if(!mains||Math.random()<.6)choose(b,true);
@@ -244,7 +294,7 @@ function cook(){
 function review(b){
  const v=b.bill/(b.base||1)-1;
  const penalty=Math.max(0,v*50)-Math.min(0,v)*10;
- const env=g.appeal.air/10+(g.clean+g.wc)/20+g.appeal.fit/2;
+ const env=g.appeal.air/10+(g.clean+g.wc)/20+g.appeal.fit/2+g.appeal.ratingBonus;
  return clamp(avg(b.plates.map(a=>a.quality))+b.patience*.4+avg(waiters().map(w=>w.charm))*.1+env-penalty-(b.missed?15:0),0,150);
 }
 function leave(b,angry){
@@ -349,7 +399,7 @@ function tick(){
 }
 function finishDay(){
  const d=g.today,ms=g.monthStats,hours=(g.minute-g.open*60)/60;
- d.weather=g.weather;d.hours=hours;d.holiday=!hours;
+ d.weather=g.weather;d.hours=hours;d.holiday=!hours;d.event=dayEvent().name;d.trafficBoost=trafficBoost();
  d.soldCost=d.leftover=d.leftoverCost=d.departureLoss=d.departureCost=0;
  d.sales=enabled().map(m=>{
   const unit=cost(m),leftover=m.left,waste=hours?m.qty-m.sold:0,departureLoss=waste-leftover;
@@ -357,9 +407,13 @@ function finishDay(){
   d.soldCost+=soldCost;d.leftover+=leftover;d.leftoverCost+=leftoverCost;
   d.departureLoss+=departureLoss;d.departureCost+=departureCost;
   d.waste+=waste;d.lost+=waste*unit;
-  return {name:dishes[m.id].name,sold:m.sold,soldCost,out:m.out,waste,leftover,leftoverCost,departureLoss,departureCost};
+  m.livePrice=null;m.paused=false;
+  return {id:m.id,name:dishes[m.id].name,sold:m.sold,soldCost,out:m.out,waste,leftover,leftoverCost,departureLoss,departureCost};
  });
+ g.yesterday=hours?d.sales:[];
+ researchDay();
  for(let w of g.crew){
+  if(hours)train(w);
   d.wages+=Math.round(w.wage*hours);
   const load=w.work/(hours*60||1),penalty=load*11*(1-w.grit/120);
   if(hours)w.happy=clamp(w.happy+(w.wage/w.want-1)*40-penalty+3);
@@ -406,10 +460,17 @@ function save(auto=false){
 function loadGame(slot='main'){
  try{
   const a=JSON.parse(localStorage.getItem('starlamp.'+slot));
-  if(a?.version===1&&Array.isArray(a.layout)&&Array.isArray(a.crew)&&a.today&&a.menu?.length===11){
+  if(a?.version===1&&Array.isArray(a.layout)&&Array.isArray(a.crew)&&a.today&&Array.isArray(a.menu)&&
+   a.menu.length>=11&&a.menu.length<=dishes.length&&a.menu.every((m,i)=>m.id===i)){
+   a.menu=dishes.map(d=>({...menuItem(d),...a.menu[d.id]}));
+   a.accents??=[];a.learned??=[];a.research??=null;
+   const prev=a.reports?.at(-1);
+   a.yesterday??=prev&&!prev.holiday?prev.sales||[]:[];
+   for(const w of a.crew)w.xp??=0;
    a.exits=a.exits||[];
    a.monthStats.reasons??=reasons();
    if(a.phase==='open'){
+    a.appeal.entryBonus??=0;a.appeal.ratingBonus??=0;
     for(let b of a.groups){
      // JSON loses the shared references between the ticket and kitchen queue.
      if(b.state==='cook'||b.state==='serve'||b.served)b.plates=a.orders.filter(p=>p.id===b.id);

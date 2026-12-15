@@ -1,6 +1,13 @@
 const canvas=document.querySelector('#scene'),ctx=canvas.getContext('2d',{alpha:false});
 const buffer=document.createElement('canvas'),c=buffer.getContext('2d');
 let sw=0,sh=0,zoom=1,panX=0,panY=0,hits=[],worldScale=1,fx=0;
+function setView(z,x,y){
+ zoom=clamp(z,.65,2.75);
+ const k=Math.min(sw/376,sh/322)*zoom;
+ // Keep part of the shop in the usable viewport, even in portrait orientation.
+ const dx=Math.max(sw*.15,184*k-sw*.25),dy=Math.max(sh*.13,148*k-sh*.18);
+ panX=clamp(x,-dx,dx);panY=clamp(y,-dy,dy);
+}
 const pixel=(x,y,w,h,color)=>{c.fillStyle=color;c.fillRect(Math.round(x),Math.round(y),Math.ceil(w),Math.ceil(h))};
 const poly=(color,...pts)=>{
  c.beginPath();pts.forEach(([x,y],i)=>i?c.lineTo(Math.round(x),Math.round(y)):c.moveTo(Math.round(x),Math.round(y)));
@@ -187,7 +194,12 @@ function furniture(o,t){
    };if(j)front.push(chair);else chair();
   }
   block(x+(rot?.9:.05),y+(rot?.05:.9),rot?2.2:n-.1,rot?n-.1:2.2,8,'#f6d598','#b97447','#a85438');
-  block(x+(rot?1:.1),y+(rot?.1:1),rot?2:n-.2,rot?n-.2:2,1,'#fff0c9','#d79364','#b4784f',8);
+  const cloth=hasAccent('cloth');
+  block(x+(rot?1:.1),y+(rot?.1:1),rot?2:n-.2,rot?n-.2:2,1,cloth?'#89c5c2':'#fff0c9',cloth?'#427c80':'#d79364',cloth?'#31626b':'#b4784f',8);
+  if(cloth)for(let i=0;i<n*2;i++)for(let j=0;j<4;j++){
+   if((i+j)%2)continue;
+   block(x+(rot?1+j*.5:.1+i*.5),y+(rot?.1+i*.5:1+j*.5),.4,.4,0,'#d5eee0','','',9);
+  }
   for(let i=0;i<n;i++){
    const [u,v]=iso(x+(rot?2:i+.5),y+(rot?i+.5:2),10);
    pixel(u-5,v-1,10,4,'#ce8660');pixel(u-4,v-2,8,4,'#fffbee');
@@ -268,6 +280,16 @@ function world(t){
  for(let i of [2,6,10,13]){
   const [a,b]=iso(i,.2,29);pixel(a,b-10,1,13,'#513638');pixel(a-4,b,9,4,'#bc5931');pixel(a-2,b+4,5,3,'#fff9bc');
  }
+ if(hasAccent('fern'))for(let j of [2,5,8]){
+  const [x,y]=iso(.15,j,27);
+  pot(x,y);
+  for(let i=-4;i<=4;i+=2)pixel(x+i,y-6,2,10+(i+4)%5,i%4?'#4c984d':'#94cb58');
+ }
+ if(hasAccent('light'))for(let i of [4,8,12]){
+  const [x,y]=iso(i,.2,28);
+  pixel(x-4,y-7,9,14,'#903f27');pixel(x-5,y-5,11,10,'#ffae47');
+  pixel(x-3,y-5,7,10,'#fff2a1');dotStar(x,y,'#fffaf2',3);
+ }
  const draw=[];
  for(let o of g.layout)draw.push([o.x+o.y+(o.w+o.h)/2,()=>furniture(o,t)]);
  function person(p,i,role,step=0,offset=0,job=''){
@@ -312,6 +334,18 @@ function world(t){
   }
  }
  for(let i of [1,5,10,13])pot(...iso(i,10.5),true);
+ if(hasAccent('board')){
+  const [x,y]=iso(8.9,10.55);
+  for(const i of [-7,5])pixel(x+i,y-8,3,9,'#663522');
+  pixel(x-8,y-23,17,20,'#ae6235');pixel(x-6,y-21,13,16,'#184939');
+  dotStar(x,y-18,'#ffdf69');for(let i=0;i<3;i++)pixel(x-4,y-14+i*3,9-i,1,'#fff6ce');
+ }
+ if(hasAccent('flags'))for(let i of [2,11]){
+  const [x,y]=iso(i,10.35);
+  pixel(x,y-38,2,39,'#80412e');pixel(x,y-38,14,2,'#efb664');
+  pixel(x+3,y-36,10,24,'#1a6e68');pixel(x+3,y-15,10,2,'#efb664');
+  dotStar(x+8,y-26,'#ffdd83',3);
+ }
  for(let i of [-3,3,12,18])lamp(...iso(i,13.4));
  for(let p of g.walkers){
   const a=(g.minute-p.born+clamp(elapsed/duration(g.minute),0,1))/12;
@@ -360,7 +394,7 @@ function world(t){
 function paint(t){
  const w=canvas.clientWidth,h=canvas.clientHeight;
  if(!w||!h)return;
- if(w!==sw||h!==sh){sw=w;sh=h;canvas.width=w;canvas.height=h;ctx.imageSmoothingEnabled=false}
+ if(w!==sw||h!==sh){sw=w;sh=h;setView(zoom,panX,panY);canvas.width=w;canvas.height=h;ctx.imageSmoothingEnabled=false}
  if(['title','name','site','decor'].includes(g.phase))titleArt(t);
  else world(t);
 }

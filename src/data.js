@@ -40,12 +40,31 @@ const items=[
 ].map(([name,w,h,price,repair,color,seats=0],type)=>({name,w,h,price,repair,color,seats,type,
  grade:seats?10:0,trend:seats?-2:type===7?15:0,air:seats?10:type===6?3:type===7?10:0,cleanMax:type===2?18:0}));
 const categories=['漢堡類','蛋包飯','義大利麵','炸物','肉類','飯類','飲料'];
+const accents=[
+ {key:'fern',name:'雨珠垂蕨',price:50000,rating:0.5},
+ {key:'board',name:'粉筆星圖小黑板',price:90000,entry:1},
+ {key:'cloth',name:'海鹽格紋桌巾',price:150000,rating:1},
+ {key:'light',name:'柚月壁燈',price:220000,entry:2},
+ {key:'flags',name:'榕葉迎風旗',price:300000,entry:3}
+];
+const events={
+ 3:{name:'榕巷換書日',rate:1.06},
+ 5:{name:'晚鐘小薪夜',rate:1.08},
+ 7:{name:'星穗燈遊會',rate:1.10},
+ yearEnd:{name:'拾光迎歲夜',rate:1.16}
+};
+const xpSteps=[0,20,50,90,140,200];
 const dishes=[
  ['漢堡排',1000,420,12,0],['蛋包飯',850,330,10,1],['紅醬義大利麵',900,350,11,2],
  ['炸豬排',1050,450,14,3],['咖哩豬肉飯',800,300,8,5],['沙朗牛排',1600,800,16,4],
  ['總匯三明治',700,260,6,0,1],['焗烤通心粉',950,380,13,2,1],
- ['熱咖啡',350,80,1,6],['紅茶',300,60,1,6],['柳橙汁',350,100,1,6]
-].map(([name,base,cost,time,cat,star=0],id)=>({id,name,base,cost,time,cat,star,drink:cat===6}));
+ ['熱咖啡',350,80,1,6],['紅茶',300,60,1,6],['柳橙汁',350,100,1,6],
+ ['榕蔭青蔥脆雞飯',1100,390,10,5,0,{fee:60000,days:2}],
+ ['暮霞蜜柚泡茶',450,90,1,6,0,{fee:90000,days:3}],
+ ['星屑南瓜捲麵',1300,460,12,2,1,{fee:150000,days:4}],
+ ['月灣炙梨鴨胸',1800,720,15,4,1,{fee:240000,days:5}]
+].map(([name,base,cost,time,cat,star=0,study],id)=>({id,name,base,cost,time,cat,star,study,drink:cat===6}));
+const studies=dishes.filter(d=>d.study);
 const people=[
  ['林知夏',22,2,440,'女',88,74,63,55],['何宇禾',26,5,490,'男',76,84,70,78],
  ['曾力行',20,1,390,'男',96,45,50,18],['方晴茵',24,3,525,'女',32,68,60,97],
